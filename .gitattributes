@@ -1,0 +1,4 @@
+# Never change line endings inside the reports: their contents are checked by hash.
+*.pdf  binary
+*.xls  binary
+*.xlsx binary
