@@ -22,6 +22,7 @@ import csv
 import datetime as dt
 import hashlib
 import re
+import ssl
 import sys
 import time
 from email.utils import parsedate_to_datetime
@@ -32,6 +33,7 @@ import requests
 import yaml
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+from urllib3.util.ssl_ import create_urllib3_context
 
 try:  # trust the same certificates as the computer's browser
     import truststore
@@ -50,6 +52,9 @@ GRID_FILES = "https://webcdn.grid-india.in/"
 NRLDC_PAGE = "https://nrldc.in/daily/daily-psp-report"
 NRLDC_LIST = "https://nrldc.in/get-documents-list/111"
 SRLDC_FILES = "https://www.srldc.in/var/ftp/reports/psp/"
+# These two sites use an older form of secure connection that Python refuses by default.
+OLDER_SITES = ("https://nrldc.in/", "https://www.nrldc.in/",
+               "https://www.srldc.in/", "https://srldc.in/")
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 # How each source names its files, used to read the supply date from a name.
@@ -125,15 +130,30 @@ def load_settings(args) -> dict:
 
 # ------------------------------------------------------------------ web access
 
+class OlderSiteAdapter(HTTPAdapter):
+    """Allows the older connection style (TLS without secure renegotiation).
+
+    The site's certificate and name are still checked. Only OLDER_SITES use this.
+    """
+
+    def init_poolmanager(self, *args, **options):
+        context = create_urllib3_context()
+        context.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+        super().init_poolmanager(*args, ssl_context=context, **options)
+
+
 class Web:
     """Sends requests slowly, and retries when a site is briefly unavailable."""
 
     def __init__(self):
         self.session = requests.Session()
         self.session.headers["User-Agent"] = "Mozilla/5.0 (compatible; power-data-pipeline/1.0)"
-        retry = Retry(total=3, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504),
+        # other=0: a security error will not fix itself, so do not retry it.
+        retry = Retry(total=3, other=0, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504),
                       allowed_methods=frozenset({"GET", "POST"}))
         self.session.mount("https://", HTTPAdapter(max_retries=retry))
+        for site in OLDER_SITES:
+            self.session.mount(site, OlderSiteAdapter(max_retries=retry))
         self.last_request = 0.0
 
     def request(self, method: str, url: str, **options) -> requests.Response:

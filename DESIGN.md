@@ -104,11 +104,29 @@ Three supporting tables record what happened:
 | --- | --- | --- |
 | `power_log` | Old and new values, event, reason, file hash and run for each `power` row | A row is created or changes |
 | `pipeline_runs` | Start time, status, and rows added, changed and unchanged | Every run, even if nothing changed |
-| `quality_issues` | Failed checks and rejected files, with the reason | A check fails |
+| `quality_issues` | Failed checks, rejected files and missing files, with the reason | A problem is found for the first time. Repeats update the same entry |
 
 - `power_log` is add-only: database triggers block edits and deletions.
 - A `power` row and its log entry are saved in the same transaction, so neither exists without the other.
+- The start of a run is saved in `pipeline_runs` before the data changes, so a failed run is still recorded.
+- All tables are created automatically on the first run. An empty `quality_issues` table means no problems were found, and `pipeline_runs` shows that the checks ran.
 - Events are `CREATED`, `CORRECTED`, `SOURCE_CHANGED` and `STATUS_CHANGED`.
+
+**No duplicate issues, but repeats are traceable**
+
+Each problem has one entry in `quality_issues`, identified by an `issue_key` made from the check, source, state or region, and date. For example: `regional_total|grid_india|NR|2026-12-18`. The key is unique in the database, so the same problem cannot be added twice.
+
+| When a run finds | What happens to the entry |
+| --- | --- |
+| A new problem | It is added as `open`, with `first_run` and `times_seen` = 1 |
+| The same problem again | `last_run` is updated and `times_seen` goes up by one per run |
+| The problem is gone | It is marked `resolved`, with the run that resolved it |
+| A resolved problem returns | The same entry is reopened, so its history continues |
+
+- `times_seen` shows whether a problem is new or keeps coming back.
+- A run can only resolve problems for the dates and states it checked.
+- The changing details, such as the size of a gap, are stored beside the key and are not part of it.
+- Known gaps have the status `accepted`. Assam's missing second source is one entry for the whole project, not one per day.
 
 ## 6. Which source wins
 
@@ -118,6 +136,17 @@ Three supporting tables record what happened:
 
 A row always comes from one source. Values are never averaged or mixed.
 
+**When data is missing**, `power` still has a row for every state and date. A missing value is left empty, never set to zero, because zero means no shortfall was reported.
+
+| Situation | Row in `power` | Logged |
+| --- | --- | --- |
+| Grid-India missing, regional report available | Regional values, `single_source` | `quality_issues`: Grid-India file missing |
+| Regional report missing, Grid-India available | Grid-India values, `single_source` | `quality_issues`: regional file missing |
+| Both missing | Empty measures, `missing` | `quality_issues`: no data for this state and date |
+| Missing file arrives later | Measures filled in, status updated | `power_log`: empty old value and the new value; the issue is marked resolved |
+
+Assam has no regional report by design, so this is logged once as an `accepted` gap, not every day.
+
 When both sources are valid, they are compared. When only one exists, the row is marked `single_source`. Starting tolerances are 0.1 MU for supplied and 0.05 MU for shortfall. Outside these, the Grid-India value stays and the row is marked `conflict`.
 
 Early check: Kerala's figures in the SRLDC reports match Grid-India's on all seven days, allowing for the PDF's rounding to one decimal place. On 16 December both show a 0.71 MU shortfall.
@@ -126,6 +155,7 @@ Early check: Kerala's figures in the SRLDC reports match Grid-India's on all sev
 
 | Check | If it fails |
 | --- | --- |
+| A file exists for every expected source and date | Log the gap and use the rules in section 6 |
 | Expected columns, and every configured state that the source covers, are present | Quarantine the file |
 | Date inside the file matches the file name | Quarantine the file |
 | No duplicate state rows | Quarantine the file |
@@ -150,8 +180,8 @@ For Assam, the regional total check is the only comparison available, and it use
 
 | Situation | What happens |
 | --- | --- |
-| **Same files run again** | The hash is already known, so `power` and `power_log` do not change. The run itself is recorded in `pipeline_runs` |
-| **Run fails halfway** | Database changes are made in one transaction, so the previous `power` table remains |
+| **Same files run again** | The hash is already known, so `power` and `power_log` do not change. The run is recorded in `pipeline_runs`, and issues still present have `times_seen` increased, with no new entries |
+| **Run fails halfway** | Database changes are made in one transaction, so the previous `power` table remains. `pipeline_runs` shows the run as failed |
 | **One bad file** | It is quarantined with a reason, and the other files continue |
 | **Late file** | Only the affected dates are rebuilt; `missing` or `single_source` can improve. This can be shown by holding back one file |
 | **Corrected file** | It becomes the current version, `revision_no` goes up, and `power_log` keeps the old and new values |
@@ -172,6 +202,7 @@ The original files are saved in `data/samples/`, so the pipeline runs without in
 | SRLDC | Builds the link from the date, because the path is predictable |
 
 - The Grid-India API is undocumented and may change without notice. Manual download is the fallback.
+- NRLDC and SRLDC use an older form of secure connection that current Python versions refuse by default. The script allows it for those two sites only, and still checks their certificates.
 - An automated version would run once a day in the late morning and recheck the last seven days for late or corrected files.
 - It should run from India: another developer reports that Grid-India refuses connections from abroad.
 - Each site's terms should be checked before scheduling.
