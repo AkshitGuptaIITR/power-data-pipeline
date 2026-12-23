@@ -118,7 +118,20 @@ A row always comes from one source; figures are never averaged or mixed. When bo
 - **Security:** NRLDC and SRLDC need an older type of secure connection. It is allowed for those two sites only, and their certificates are still checked.
 - **Before scheduling:** check each site's terms of use.
 
-## 9. Limitations
+## 9. Question-answering agent (optional)
+
+`ask.py` lets Gemini answer questions about `power`. The model chooses a lookup and writes the sentence; the code does everything that must be right.
+
+| Risk | How it is handled |
+| --- | --- |
+| Invented figures | The model gets figures only from four lookups. Each number in its answer is checked against them, sent back once if it is not there, and then flagged |
+| Limitations left out | The code adds them from the rows used: one source, conflict, missing day, warning, correction |
+| Damage to the data | The database is opened read-only, and the model cannot write SQL |
+| Questions the data cannot answer | The model is told what the table lacks, and a lookup for another state or date returns an error |
+
+**Trade-offs:** fixed lookups allow fewer questions than free SQL, but each one can be tested. The number check cannot catch a correct number used in the wrong sentence. The wording varies between runs.
+
+## 10. Limitations
 
 - Zero shortfall means none was *reported*, not that nobody lost power.
 - States may estimate shortage in different ways, so small differences between them mean little.

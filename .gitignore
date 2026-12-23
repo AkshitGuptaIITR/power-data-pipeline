@@ -5,3 +5,4 @@ __pycache__/
 data/*.db
 # Working folder of demo.py, made fresh on every run
 data/demo/
+.env

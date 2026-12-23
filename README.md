@@ -62,6 +62,25 @@ The corrected file is **synthetic** and labelled as such, because no corrected r
 uv run show_db.py power_log --db data/demo/power.db
 ```
 
+## Ask a question (optional)
+
+`ask.py` answers questions about the table in plain English, using Google's Gemini. It needs an API key and internet; nothing else in the project does.
+
+1. Copy `.env.example` to `.env` and fill in `GEMINI_API_KEY` and `GEMINI_MODEL`. Git ignores `.env`.
+2. Ask:
+
+```
+uv run ask.py "Which state had the worst shortfall?"
+uv run ask.py --examples
+```
+
+The second command answers five set questions and saves them in `output/ask_examples.md`.
+
+- The model can only use four read-only lookups. It cannot see or change the database itself.
+- Every number in an answer is checked against the lookup results. A number that is not there is flagged. This check cannot catch a correct number used in the wrong sentence.
+- The data limitations under each answer are added by the code, not the model.
+- Your question and the lookup results are sent to Google.
+
 ## How it works
 
 ```
@@ -81,7 +100,7 @@ reports ──> raw_files (bronze) ──> readings (silver) ──> power (gold
 | `config.yaml` | Dates, states, sources and tolerances |
 | `states.yaml` | Each state's region and the spellings used in reports |
 | `pipeline/` | The pipeline: settings, report readers, database tables and build steps |
-| `run_pipeline.py`, `show_db.py`, `analysis.py`, `demo.py`, `download.py` | The commands |
+| `run_pipeline.py`, `show_db.py`, `analysis.py`, `demo.py`, `download.py`, `ask.py` | The commands |
 | `data/samples/` | The 21 original reports. `manifest.csv` lists where and when each was downloaded, and its hash |
 | `tests/` | Tests, using the real reports |
 
@@ -122,5 +141,6 @@ To automate this, a scheduler would run `download.py` and then `run_pipeline.py`
 | --- | --- |
 | `No database at ...` | Run `uv run run_pipeline.py` first |
 | `A demo file is open in another program` | Close the program that has a file in `data/demo` open, and run it again |
+| `set GEMINI_API_KEY and GEMINI_MODEL` | Create the `.env` file described under "Ask a question" |
 | `file_rejected` in the quality issues | The message gives the reason. The other reports are still used |
 | `file_missing` in the quality issues | Save or download that report, then run the pipeline again |
