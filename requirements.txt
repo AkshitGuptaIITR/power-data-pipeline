@@ -1,0 +1,4 @@
+requests>=2.31
+PyYAML>=6.0
+# Uses the computer's own trusted certificates, as a browser does.
+truststore>=0.9; python_version >= "3.10"
