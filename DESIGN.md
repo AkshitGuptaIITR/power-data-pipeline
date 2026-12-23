@@ -1,6 +1,6 @@
 # Design: daily state-level power data
 
-> **Status:** the downloader, pipeline, demo and tests are built and match this document. The example analysis and README are still to come.
+> **Status:** the downloader, pipeline, demo, analysis and tests are built and match this document. The README is still to come.
 
 ## 1. Goal and scope
 
@@ -228,7 +228,17 @@ The original files are saved in `data/samples/`, so the pipeline runs without in
 - It should run from India: another developer reports that Grid-India refuses connections from abroad.
 - Each site's terms should be checked before scheduling.
 
-## 10. Limitations and open points
+## 10. Example analysis
+
+`uv run analysis.py` reads the `power` table and writes `output/analysis.md`. Every figure and finding in it is worked out from the table, so it stays correct after a correction.
+
+- Rajasthan has 31.01 of the 34.42 MU total shortfall (90%).
+- As a share of what each state needed, Assam (1.29%) and Rajasthan (1.28%) are practically level. Kerala is at 0.11%.
+- The worst day was the highest-requirement day in Assam and Kerala, but not in Rajasthan. Rajasthan's worst day was 19 December, when the requirement rose by 2.21 MU and supply fell by 0.34 MU.
+
+Percentages for the week are total shortfall ÷ total required, not an average of daily percentages.
+
+## 11. Limitations and open points
 
 **What the data cannot show**
 
