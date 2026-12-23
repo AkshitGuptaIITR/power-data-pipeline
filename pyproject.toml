@@ -4,13 +4,18 @@ version = "0.1.0"
 description = "Daily electricity required, supplied and shortfall for Indian states"
 requires-python = ">=3.11"
 dependencies = [
+    "pdfplumber>=0.11.11",
+    "python-calamine>=0.11.0",
     "pyyaml>=6.0",
     "requests>=2.31",
     "truststore>=0.9",  # uses the computer's own trusted certificates, as a browser does
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "openpyxl>=3.1.5",
+    "pytest>=8",
+]
 
 [tool.uv]
 package = false  # scripts to run, not a library to install

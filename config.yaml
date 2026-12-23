@@ -1,51 +1,30 @@
-# Settings shared by download.py and the pipeline.
+# Settings shared by download.py and run_pipeline.py.
 
 # The submitted results use these dates. Keep them fixed so every run matches.
 start_date: 2026-12-16
 end_date: 2026-12-22
 
+# Any names from states.yaml can go here.
 states:
   - Assam
   - Kerala
   - Rajasthan
 
-# Which regional report can cross-check each state.
-# Grid-India covers every state, so it is always downloaded.
-regional_reports:
-  nrldc: # Northern region
-    - Chandigarh
-    - Delhi
-    - Haryana
-    - Himachal Pradesh
-    - Jammu and Kashmir and Ladakh # reported as one figure
-    - Punjab
-    - Rajasthan
-    - Uttar Pradesh
-    - Uttarakhand
-  srldc: # Southern region
-    - Andhra Pradesh
-    - Karnataka
-    - Kerala
-    - Puducherry
-    - Tamil Nadu
-    - Telangana
+# Where the data comes from. The pipeline works out which sources cover a state:
+#   two or more: they are compared    one: the row is marked single_source
+# Priority 1 is used first. Regions are listed in states.yaml.
+sources:
+  grid_india:
+    priority: 1
+    regions: all
+  nrldc:
+    priority: 2
+    regions: [NR]
+  srldc:
+    priority: 2
+    regions: [SR]
 
-# No regional report is set up for these, so they use Grid-India only.
-grid_india_only:
-  - Arunachal Pradesh
-  - Assam
-  - Bihar
-  - Chhattisgarh
-  - Goa
-  - Gujarat
-  - Jharkhand
-  - Madhya Pradesh
-  - Maharashtra
-  - Manipur
-  - Meghalaya
-  - Mizoram
-  - Nagaland
-  - Odisha
-  - Sikkim
-  - Tripura
-  - West Bengal
+# How far apart two sources, or a total and its parts, may be before it is reported (MU).
+tolerance:
+  supplied: 0.10
+  shortfall: 0.05

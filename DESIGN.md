@@ -1,6 +1,6 @@
 # Design: daily state-level power data
 
-> **Status:** written before the pipeline was built. Section 10 lists what still has to be confirmed against the downloaded files.
+> **Status:** the downloader, pipeline and tests are built and match this document. The demo script, example analysis and README are still to come.
 
 ## 1. Goal and scope
 
@@ -20,7 +20,7 @@ Build a daily table of electricity **required, supplied and shortfall** for thre
 | Assam, Kerala and Rajasthan | One North-East, one coastal and one northern state. They differ in size, and this week in pattern: Rajasthan reports a shortfall on all seven days, Assam on six and Kerala on one | Two regional PDF layouts to parse instead of one |
 | One fixed week, 16 to 22 December 2026 | The latest seven published days when the scope was set; fixed dates make every run repeatable | Too short to show trends |
 | Grid-India as the primary source | Covers every state, every day, in one layout | Depends on one publisher |
-| Assam from Grid-India only | The North-Eastern centre's website (nerldc.in) could not be opened on 23 December, and no independent alternative reviewed has daily state shortfalls | Assam rows cannot be cross-checked |
+| Assam has one source | The North-Eastern centre's website (nerldc.in) could not be opened on 23 December, and no independent alternative reviewed has daily state shortfalls | Assam rows cannot be cross-checked |
 | Required = supplied + shortfall | Grid-India does not publish the requirement by state | The sum cannot be used as a quality check |
 | XLS, not PDF, for Grid-India | Easier to parse, and it can hold more decimal places | The PDFs are kept only as a visual reference |
 | Saved files as the default input | The project must run without the live websites | New dates need a download first |
@@ -28,7 +28,7 @@ Build a daily table of electricity **required, supplied and shortfall** for thre
 | SQLite database | One local file, no server, built into Python, and it supports transactions | One writer at a time; no date type, so dates are stored as `YYYY-MM-DD` text |
 | Python managed with uv | `uv.lock` fixes every package version, so the reviewer gets the same setup | uv must be installed first |
 
-The state list and dates are settings in `config.yaml`, and can be changed for one run with `--start`, `--end` and `--states`. The demo always uses the fixed week and states, in its own database. Another state needs a parser only if its regional report is new.
+The dates and states are settings in `config.yaml`, and can be changed for one run with `--start`, `--end` and `--states`. The demo always uses the fixed week and states, in its own database. No state is a special case in the code.
 
 ## 3. Sources
 
@@ -42,7 +42,15 @@ PSP means Power Supply Position. NRLDC and SRLDC are the Northern and Southern R
 
 That makes 21 files: seven from each source.
 
-**Documented gap:** Assam has no second source. Its rows are marked `single_source`. The gap is reported, not filled with an estimate. If the North-Eastern centre's report becomes available, it can be added as another regional parser.
+**Which sources cover which state** is decided by `config.yaml`, where each source lists its grid regions. The pipeline counts the sources for each state:
+
+| Sources covering the state | Result | This week |
+| --- | --- | --- |
+| Two or more | Compared: `agreed` or `conflict` | Kerala, Rajasthan |
+| One | `single_source`, logged once as an `accepted` gap | Assam |
+| None | The run stops with a clear error | |
+
+Any other state follows the same rule without a code change. If a North-Eastern report becomes available, it needs one entry in `config.yaml`, a parser for its layout, and a way to download it. Assam is then cross-checked and its gap is marked resolved.
 
 **Considered but not used**
 
@@ -67,6 +75,7 @@ Table `power`, with the primary key `state_code` + `supply_date`:
 | `requirement_method` | `derived` or `reported` |
 | `source_used`, `source_file_hash` | The exact file behind the row |
 | `comparison_status` | `agreed`, `conflict`, `single_source` or `missing` |
+| `compared_with`, `supplied_diff_mu`, `shortfall_diff_mu` | The second source, and how far it differs |
 | `quality_flags` | Warnings that apply to the row |
 | `revision_no`, `updated_at` | Correction history |
 
@@ -74,10 +83,12 @@ Table `power`, with the primary key `state_code` + `supply_date`:
 
 | Target | Grid-India XLS | SRLDC PDF | NRLDC PDF |
 | --- | --- | --- | --- |
-| Supplied | Energy Met (MU) | Demand Met (Net MU) | To confirm |
-| Shortfall | Energy Shortage (MU) | Shortage (Net MU) | To confirm |
-| Required | Not published by state, so derived | No daily energy column, so derived | To confirm; derived if absent |
-| Supply date | File name, checked against "Date of Reporting" minus one day | Date in the report title | To confirm |
+| Supplied | Energy Met (MU) | Demand Met (Net MU) | Consumption (Net MU) |
+| Shortfall | Energy Shortage (MU) | Shortage (Net MU) | Shortage (Net MU) |
+| Required | Not published by state, so derived | No daily energy column, so derived | Requirement (Net MU) |
+| Supply date | "Date of Reporting" minus one day | Date in the report title | Date in the report title |
+
+State names differ between reports ("UP", "UTTAR PRADESH"), so `states.yaml` lists every spelling.
 
 Deriving the requirement follows the definition in CEA's 2007 statistics regulations, as [described by The Leap Blog](https://blog.theleapjournal.org/2026/10/supply-stress-and-shortfalls-how-india.html): shortage is unrestricted requirement minus energy available.
 
@@ -95,7 +106,7 @@ Regional PDFs ───┘   raw files    │        21 rows
 | Layer | SQLite table | Contents | Rule |
 | --- | --- | --- | --- |
 | **Bronze** | `raw_files` | Original files in a folder, plus URL, publication date, download time and SHA-256 hash | Never edited or overwritten |
-| **Silver** | `readings` | One row per source, state, date and file version, with standard names and units | Every version is kept; one per source is marked current |
+| **Silver** | `readings` | One row per source, state, date and file version, with standard names and units | Every version is kept. The `current_readings` view picks the newest usable one |
 | **Gold** | `power` | One chosen row per state and day | Only checked values; every change is recorded in `power_log` |
 
 Three supporting tables record what happened:
@@ -110,7 +121,7 @@ Three supporting tables record what happened:
 - A `power` row and its log entry are saved in the same transaction, so neither exists without the other.
 - The start of a run is saved in `pipeline_runs` before the data changes, so a failed run is still recorded.
 - All tables are created automatically on the first run. An empty `quality_issues` table means no problems were found, and `pipeline_runs` shows that the checks ran.
-- Events are `CREATED`, `CORRECTED`, `SOURCE_CHANGED` and `STATUS_CHANGED`.
+- Events are `CREATED`, `FILLED`, `CORRECTED`, `SOURCE_CHANGED`, `FILE_REPLACED` and `STATUS_CHANGED`.
 
 **No duplicate issues, but repeats are traceable**
 
@@ -126,12 +137,12 @@ Each problem has one entry in `quality_issues`, identified by an `issue_key` mad
 - `times_seen` shows whether a problem is new or keeps coming back.
 - A run can only resolve problems for the dates and states it checked.
 - The changing details, such as the size of a gap, are stored beside the key and are not part of it.
-- Known gaps have the status `accepted`. Assam's missing second source is one entry for the whole project, not one per day.
+- Known gaps have the status `accepted`. A state with one source has one such entry, not one per day.
 
 ## 6. Which source wins
 
 1. Use the current valid Grid-India row.
-2. If it is missing or fails a blocking check, use the current valid row from that state's regional report. Assam has none, so it goes to step 3.
+2. If it is missing or fails a blocking check, use the current valid row from that state's regional report, if it has one.
 3. If neither is available, keep the row with empty measures and the status `missing`.
 
 A row always comes from one source. Values are never averaged or mixed.
@@ -145,34 +156,36 @@ A row always comes from one source. Values are never averaged or mixed.
 | Both missing | Empty measures, `missing` | `quality_issues`: no data for this state and date |
 | Missing file arrives later | Measures filled in, status updated | `power_log`: empty old value and the new value; the issue is marked resolved |
 
-Assam has no regional report by design, so this is logged once as an `accepted` gap, not every day.
+When both sources are valid, they are compared. When only one exists, the row is marked `single_source`. The tolerances are 0.10 MU for supplied and 0.05 MU for shortfall. Outside these, the Grid-India value stays and the row is marked `conflict`.
 
-When both sources are valid, they are compared. When only one exists, the row is marked `single_source`. Starting tolerances are 0.1 MU for supplied and 0.05 MU for shortfall. Outside these, the Grid-India value stays and the row is marked `conflict`.
-
-Early check: Kerala's figures in the SRLDC reports match Grid-India's on all seven days, allowing for the PDF's rounding to one decimal place. On 16 December both show a 0.71 MU shortfall.
+**Result for this week:** Kerala and Rajasthan agree on all seven days. Shortfalls are identical, and the largest supplied difference is 0.03 MU, so the tolerances leave room for rounding without hiding a real difference.
 
 ## 7. Data quality
 
 | Check | If it fails |
 | --- | --- |
 | A file exists for every expected source and date | Log the gap and use the rules in section 6 |
-| Expected columns, and every configured state that the source covers, are present | Quarantine the file |
+| Expected columns are present | Quarantine the file |
+| Every chosen state that the source covers is present | Log it; the other states are still used |
 | Date inside the file matches the file name | Quarantine the file |
+| File is unchanged since it was downloaded | Quarantine the file |
 | No duplicate state rows | Quarantine the file |
 | Supplied is above zero and shortfall is not negative | Quarantine the row |
 | Shortfall is not blank (a blank is never read as zero) | Quarantine the row |
+| Generation + imports = supplied (regional PDFs) | Quarantine the row |
+| Supplied + shortfall = printed requirement (NRLDC) | Quarantine the row |
 | State shortfalls add up to the regional total | Publish with a warning |
 | The two sources agree within tolerance | Publish as `conflict` |
 
 Columns are found by their header text, not by position, because the layout changes over time.
 
-**Issues already seen in the Grid-India PDFs for this week**
+**Issues found this week**
 
-- **18 December:** Northern Region (Rajasthan's region) state shortages add up to 10.25 MU, but the regional total says 10.18. The 0.07 gap equals Uttarakhand's figure.
-- **20 December:** the Area Control Error column shows 0/0 for every state checked, unlike the other days. A zero can mean "not filled in".
-- **21 December:** the table layout is different and some state names are cut short, such as "Andhra" for Andhra Pradesh.
+- **18 December:** Grid-India's Northern Region state shortages add up to 10.25 MU, but its regional total says 10.18. NRLDC explains the 0.07 gap: Grid-India shows 0.07 MU for Uttarakhand, and NRLDC shows zero. Rajasthan's figure is the same in both, so its row is used and flagged.
+- **20 December:** the Area Control Error column in the Grid-India PDF shows 0/0 for every state checked, unlike the other days. A zero can mean "not filled in".
+- **21 December:** the Grid-India PDF has a different layout with some state names cut short. The XLS is normal, which supports using it instead.
 
-For Assam, the regional total check is the only comparison available, and it uses figures from the same Grid-India file.
+For a state with one source, the regional total is the only comparison available, and it comes from the same file.
 
 `supplied + shortfall = required` is not counted as a check when required is derived, because it always passes.
 
@@ -189,7 +202,7 @@ For Assam, the regional total check is the only comparison available, and it use
 
 "Newest" is decided by publication date, then download time. It is never decided by the number at the end of a Grid-India file name, which does not show the order.
 
-**Demonstration:** no replaced daily report was found for this week, so the demo uses a file clearly labelled as synthetic. It changes Rajasthan's shortfall on 18 December from 5.15 to 5.65 MU. Only that row should change, and both values should remain visible.
+**Demonstration:** no replaced daily report was found for this week, so the demo uses a file clearly labelled as synthetic. It changes Rajasthan's shortfall on 18 December from 5.15 to 5.65 MU, and its requirement from 346.63 to 347.13. No other state's figures change, and both values stay visible. The row becomes `conflict`, because NRLDC still says 5.15.
 
 ## 9. Acquisition
 
@@ -217,8 +230,13 @@ The original files are saved in `data/samples/`, so the pipeline runs without in
 - Assam's figures rest on one source.
 - Seven winter days do not represent a full year.
 
-**To confirm once the files are downloaded**
+**Confirmed with the downloaded files**
 
-- [ ] NRLDC column names, and whether it reports the requirement directly
-- [ ] That the XLS values match the PDF values for this week
-- [ ] The comparison tolerances, based on the real differences
+- NRLDC prints the requirement directly, and it equals consumption plus shortage.
+- All 21 XLS values match the Grid-India PDFs.
+- The comparison tolerances fit the real differences.
+
+**Known limits of the pipeline**
+
+- A new report layout needs its own parser. Unknown layouts are quarantined, not guessed.
+- Other weeks and states run without code changes, but only this week and these three states are fully tested.

@@ -1,0 +1,45 @@
+# Every state and union territory the reports name, with its grid region.
+# "also" lists other spellings found in the reports. Spaces, capitals and
+# punctuation are ignored when names are matched.
+
+states:
+  Chandigarh: { code: CH, region: NR }
+  Delhi: { code: DL, region: NR }
+  Haryana: { code: HR, region: NR }
+  Himachal Pradesh: { code: HP, region: NR, also: [HP] }
+  Jammu and Kashmir and Ladakh: { code: JK, region: NR, also: ["J&K(UT) & Ladakh(UT)"] } # reported as one figure
+  Punjab: { code: PB, region: NR }
+  Rajasthan: { code: RJ, region: NR }
+  Uttar Pradesh: { code: UP, region: NR, also: [UP] }
+  Uttarakhand: { code: UK, region: NR }
+
+  Chhattisgarh: { code: CG, region: WR }
+  Dadra and Nagar Haveli and Daman and Diu: { code: DH, region: WR, also: [DNHDDPDCL] }
+  Goa: { code: GA, region: WR }
+  Gujarat: { code: GJ, region: WR }
+  Madhya Pradesh: { code: MP, region: WR, also: [MP] }
+  Maharashtra: { code: MH, region: WR }
+
+  Andhra Pradesh: { code: AP, region: SR }
+  Karnataka: { code: KA, region: SR }
+  Kerala: { code: KL, region: SR, also: [Keralam] }
+  Puducherry: { code: PY, region: SR, also: [Pondicherry] }
+  Tamil Nadu: { code: TN, region: SR }
+  Telangana: { code: TS, region: SR }
+
+  Bihar: { code: BR, region: ER }
+  Jharkhand: { code: JH, region: ER }
+  Odisha: { code: OD, region: ER }
+  Sikkim: { code: SK, region: ER }
+  West Bengal: { code: WB, region: ER }
+
+  Arunachal Pradesh: { code: AR, region: NER }
+  Assam: { code: AS, region: NER }
+  Manipur: { code: MN, region: NER }
+  Meghalaya: { code: ML, region: NER }
+  Mizoram: { code: MZ, region: NER }
+  Nagaland: { code: NL, region: NER }
+  Tripura: { code: TR, region: NER }
+
+# Rows that belong to a region's total but are not states.
+not_states: [DVC, Bulk Consumer, Railways]

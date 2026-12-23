@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
-import hashlib
 import re
 import ssl
 import sys
@@ -30,7 +29,6 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
 import requests
-import yaml
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from urllib3.util.ssl_ import create_urllib3_context
@@ -42,9 +40,10 @@ try:  # trust the same certificates as the computer's browser
 except ImportError:
     pass
 
-ROOT = Path(__file__).resolve().parent
+from pipeline.files import EXTENSIONS, date_in_name, read_manifest, sha256
+from pipeline.settings import ROOT, InputError, Settings, load_settings
+
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
-MAX_DAYS = 31        # keeps requests to the public sites small
 DELAY_SECONDS = 1.5  # pause between requests
 
 GRID_API = "https://webapi.grid-india.in/api/v1/file"
@@ -57,13 +56,6 @@ OLDER_SITES = ("https://nrldc.in/", "https://www.nrldc.in/",
                "https://www.srldc.in/", "https://srldc.in/")
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
-# How each source names its files, used to read the supply date from a name.
-NAME_DATE = {
-    "grid_india": re.compile(r"(\d{2})\.(\d{2})\.(\d{2})_NLDC_PSP", re.I),
-    "nrldc": re.compile(r"daily(\d{2})(\d{2})(\d{2})", re.I),
-    "srldc": re.compile(r"(\d{2})-(\d{2})-(\d{4})-psp", re.I),
-}
-EXTENSIONS = {"grid_india": (".xls", ".xlsx"), "nrldc": (".pdf",), "srldc": (".pdf",)}
 # The first bytes of a real file. A web error page fails this check.
 FIRST_BYTES = {
     ".xls": (b"\xd0\xcf\x11\xe0", b"PK\x03\x04"),
@@ -72,60 +64,6 @@ FIRST_BYTES = {
 }
 MANIFEST_COLUMNS = ["source", "supply_date", "file", "url", "published_at",
                     "downloaded_at", "size_bytes", "sha256", "method"]
-
-
-class InputError(Exception):
-    """A setting or option the user needs to fix."""
-
-
-# ------------------------------------------------------------------ settings
-
-def read_date(value, name: str) -> dt.date:
-    if isinstance(value, dt.date):
-        return value
-    try:
-        return dt.date.fromisoformat(str(value))
-    except ValueError:
-        raise InputError(f"{name} must look like 2026-12-16, not '{value}'") from None
-
-
-def load_settings(args) -> dict:
-    path = Path(args.config)
-    if not path.is_file():
-        raise InputError(f"settings file not found: {path}")
-    config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-
-    start = read_date(args.start or config.get("start_date"), "start date")
-    end = read_date(args.end or config.get("end_date"), "end date")
-    if end < start:
-        raise InputError(f"end date {end} is before start date {start}")
-    days = (end - start).days + 1
-    if days > MAX_DAYS:
-        raise InputError(f"{days} days requested; the limit is {MAX_DAYS} per run")
-
-    regional = config.get("regional_reports") or {}
-    report_for = {state.lower(): source for source, states in regional.items() for state in states}
-    known = {s.lower(): s for states in regional.values() for s in states}
-    known.update({s.lower(): s for s in config.get("grid_india_only") or []})
-
-    asked = args.states.split(",") if args.states else config.get("states") or []
-    asked = [s.strip() for s in asked if s.strip()]
-    unknown = [s for s in asked if s.lower() not in known]
-    if unknown or not asked:
-        problem = f"unknown state: {', '.join(unknown)}" if unknown else "no states given"
-        raise InputError(f"{problem}\nValid states: {', '.join(sorted(known.values()))}")
-
-    sources = ["grid_india"]
-    for state in asked:
-        source = report_for.get(state.lower())
-        if source and source not in sources:
-            sources.append(source)
-    return {
-        "dates": [start + dt.timedelta(days=i) for i in range(days)],
-        "states": [known[s.lower()] for s in asked],
-        "single_source": [known[s.lower()] for s in asked if s.lower() not in report_for],
-        "sources": sources,
-    }
 
 
 # ------------------------------------------------------------------ web access
@@ -169,17 +107,6 @@ class Web:
 # ------------------------------------------------------------------ finding files
 # Each function returns {supply_date: [report, ...]}, where a report has
 # "url", "name" and "published_at".
-
-def date_in_name(source: str, name: str) -> dt.date | None:
-    match = NAME_DATE[source].search(name)
-    if not match:
-        return None
-    day, month, year = (int(part) for part in match.groups())
-    try:
-        return dt.date(year if year > 99 else 2000 + year, month, day)
-    except ValueError:
-        return None
-
 
 def financial_year(day: dt.date) -> str:
     first = day.year if day.month >= 4 else day.year - 1
@@ -271,18 +198,6 @@ def to_iso(text: str | None, pattern: str) -> str:
 
 
 # ------------------------------------------------------------------ saving files
-
-def sha256(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()
-
-
-def read_manifest(folder: Path) -> list[dict]:
-    path = folder / "manifest.csv"
-    if not path.exists():
-        return []
-    with open(path, newline="", encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
-
 
 def write_manifest(folder: Path, rows: list[dict]) -> None:
     rows.sort(key=lambda r: (r["source"], r["supply_date"], r["published_at"], r["file"]))
@@ -383,13 +298,19 @@ def register_manual_files(folder: Path, rows: list[dict]) -> int:
 
 # ------------------------------------------------------------------ main program
 
-def run(settings: dict, folder: Path, dry_run: bool = False) -> int:
-    dates, web = settings["dates"], Web()
+def run(settings: Settings, folder: Path, dry_run: bool = False) -> int:
+    dates, web = settings.dates, Web()
+    sources = [source.name for source in settings.sources_needed()]
+    without_script = [name for name in sources if name not in FINDERS]
+    if without_script:
+        raise InputError(f"download.py cannot fetch {', '.join(without_script)} yet; add a finder for it")
     print(f"Dates:   {dates[0]} to {dates[-1]} ({len(dates)} days)")
-    print(f"States:  {', '.join(settings['states'])}")
-    print(f"Sources: {', '.join(settings['sources'])}")
-    for state in settings["single_source"]:
-        print(f"Note:    {state} has no regional report set up, so it uses Grid-India only")
+    print(f"States:  {', '.join(state.name for state in settings.states)}")
+    print(f"Sources: {', '.join(sources)}")
+    for state in settings.states:
+        covering = settings.sources_for(state)
+        if len(covering) == 1:
+            print(f"Note:    only {covering[0].name} covers {state.name}, so it cannot be cross-checked")
 
     rows = read_manifest(folder)
     if not dry_run:
@@ -398,7 +319,7 @@ def run(settings: dict, folder: Path, dry_run: bool = False) -> int:
             print(f"Added {added} file(s) saved by hand to the manifest")
 
     problems = []
-    for source in settings["sources"]:
+    for source in sources:
         print(f"\n{source}")
         try:
             found = FINDERS[source](web, dates)
@@ -428,7 +349,7 @@ def run(settings: dict, folder: Path, dry_run: bool = False) -> int:
         return 1 if problems else 0
 
     print(f"\nSaved in {folder}")
-    for source in settings["sources"]:
+    for source in sources:
         have = {r["supply_date"] for r in rows if r["source"] == source and (folder / r["file"]).is_file()}
         missing = [day.isoformat() for day in dates if day.isoformat() not in have]
         print(f"  {source:<11} {len(dates) - len(missing)} of {len(dates)} days")
@@ -449,11 +370,10 @@ def main() -> int:
     parser.add_argument("--end", help="last supply date, such as 2026-12-22")
     parser.add_argument("--states", help="state names separated by commas")
     parser.add_argument("--out", default=str(ROOT / "data" / "samples"), help="folder to save in")
-    parser.add_argument("--config", default=str(ROOT / "config.yaml"), help="settings file")
     parser.add_argument("--dry-run", action="store_true", help="list the files without saving them")
     args = parser.parse_args()
     try:
-        return run(load_settings(args), Path(args.out).resolve(), args.dry_run)
+        return run(load_settings(args.start, args.end, args.states), Path(args.out).resolve(), args.dry_run)
     except InputError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
