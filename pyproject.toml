@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Daily electricity required, supplied and shortfall for Indian states"
 requires-python = ">=3.11"
 dependencies = [
+    "openpyxl>=3.1.5",
     "pdfplumber>=0.11.11",
     "python-calamine>=0.11.0",
     "pyyaml>=6.0",
@@ -13,7 +14,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "openpyxl>=3.1.5",
     "pytest>=8",
 ]
 

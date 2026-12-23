@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 # Built by run_pipeline.py from the files in data/samples
 data/*.db
+# Working folder of demo.py, made fresh on every run
+data/demo/

@@ -1,6 +1,6 @@
 # Design: daily state-level power data
 
-> **Status:** the downloader, pipeline and tests are built and match this document. The demo script, example analysis and README are still to come.
+> **Status:** the downloader, pipeline, demo and tests are built and match this document. The example analysis and README are still to come.
 
 ## 1. Goal and scope
 
@@ -202,7 +202,15 @@ For a state with one source, the regional total is the only comparison available
 
 "Newest" is decided by publication date, then download time. It is never decided by the number at the end of a Grid-India file name, which does not show the order.
 
-**Demonstration:** no replaced daily report was found for this week, so the demo uses a file clearly labelled as synthetic. It changes Rajasthan's shortfall on 18 December from 5.15 to 5.65 MU, and its requirement from 346.63 to 347.13. No other state's figures change, and both values stay visible. The row becomes `conflict`, because NRLDC still says 5.15.
+**Demonstration:** `uv run demo.py` shows five runs in a separate database and checks each result:
+
+1. First run, with Grid-India's 22 December file held back
+2. The same files again: nothing changes
+3. The late file arrives: Assam's gap is filled
+4. A corrected file arrives for 18 December
+5. The same files again: nothing changes
+
+No replaced daily report was found for this week, so the correction in step 4 is a clearly labelled synthetic copy. It changes Rajasthan's shortfall from 5.15 to 5.65 MU, and so its requirement from 346.63 to 347.13. No other figure changes, and both versions are kept. The row becomes `conflict`, because NRLDC still says 5.15. Assam and Kerala are logged as `FILE_REPLACED`, because their unchanged figures now come from the new file.
 
 ## 9. Acquisition
 

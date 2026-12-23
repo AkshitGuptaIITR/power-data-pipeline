@@ -5,17 +5,16 @@ import shutil
 import sys
 from pathlib import Path
 
-import openpyxl
 import pytest
-from python_calamine import CalamineWorkbook
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SAMPLES = ROOT / "data" / "samples"
 
-from pipeline.build import read_power, run  # noqa: E402
-from pipeline.database import connect  # noqa: E402
-from pipeline.settings import load_settings  # noqa: E402
+from demo import changed_copy
+from pipeline.build import read_power, run
+from pipeline.database import connect
+from pipeline.settings import load_settings
 
 
 class Project:
@@ -35,19 +34,9 @@ class Project:
     def add_changed_grid_file(self, name: str, changes: dict, published: str) -> Path:
         """A copy of the 18 December Grid-India file with some state figures replaced."""
         original = next((SAMPLES / "grid_india").glob("18.12.26*"))
-        rows = CalamineWorkbook.from_path(str(original)).get_sheet_by_name("MOP_E").to_python(skip_empty_area=False)
-        book = openpyxl.Workbook()
-        sheet = book.active
-        sheet.title = "MOP_E"
-        for row in rows:
-            row = list(row)
-            if row[1] in changes:
-                for column, value in changes[row[1]].items():
-                    row[{"supplied": 4, "shortfall": 8}[column]] = value
-            sheet.append([None if cell == "" else cell for cell in row])
         target = self.samples / "grid_india" / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        book.save(target)
+        changed_copy(original, target, changes)
         self.list_in_manifest(target, published)
         return target
 
